@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bot Kontrol Merkezi</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: #0b0c10; color: #e6e8ec; padding: 16px; max-width: 540px; margin: 0 auto; }
+    .card { background: #14161d; border: 1px solid #232734; border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+    h2 { font-size: 16px; margin-bottom: 12px; color: #f3f4f6; }
+    label { display: block; font-size: 13px; color: #9ca3af; margin-bottom: 6px; }
+    input[type="text"], input[type="password"] {
+      width: 100%; background: #0e1015; border: 1px solid #2a2f3f; color: #fff;
+      padding: 11px 12px; border-radius: 10px; margin-bottom: 12px; font-size: 14px;
+    }
+    .dropzone {
+      border: 1.5px dashed #374151; border-radius: 12px; padding: 20px;
+      text-align: center; background: #0f1117; cursor: pointer; margin-bottom: 12px;
+    }
+    .dropzone.dragover { border-color: #3b82f6; background: #131b2e; }
+    button {
+      width: 100%; border: none; border-radius: 10px; padding: 12px;
+      font-size: 14px; font-weight: 600; color: #fff; cursor: pointer; margin-bottom: 10px;
+    }
+    .btn-blue { background: #2563eb; }
+    .btn-green { background: #15803d; }
+    .btn-red { background: #7f1d1d; }
+    .btn-amber { background: #854d0e; }
+    .btn-sky { background: #0284c7; }
+    pre {
+      background: #090a0e; border: 1px solid #222633; border-radius: 10px;
+      padding: 12px; font-size: 12px; color: #cbd5e1; white-space: pre-wrap;
+      word-break: break-word; min-height: 90px; max-height: 260px; overflow-y: auto;
+    }
+    .muted { font-size: 12px; color: #9ca3af; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  {% if password_required %}
+  <div class="card">
+    <h2>Panel Şifresi</h2>
+    <input type="password" id="panelPassword" placeholder="PANEL_PASSWORD" />
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <h2>Yeni Bot Yükle</h2>
+    <div class="dropzone" id="dropzone" onclick="document.getElementById('fileInput').click()">
+      <div>Dosyayı buraya sürükleyin veya tıklayın</div>
+      <div class="muted" id="selectedFile">Henüz dosya seçilmedi (.py)</div>
+    </div>
+    <input type="file" id="fileInput" accept=".py" style="display:none" />
+    <button class="btn-blue" onclick="uploadBot()">Sadece Dosyayı Yükle</button>
+  </div>
+
+  <div class="card">
+    <h2>Bot Kontrol Merkezi</h2>
+    <label for="botName">Bot Adı (Uzantısız)</label>
+    <input type="text" id="botName" placeholder="OrnekBot" />
+
+    <button class="btn-green" onclick="actionPost('/api/start')">Başlat</button>
+    <button class="btn-red" onclick="actionPost('/api/stop')">Durdur</button>
+    <button class="btn-amber" onclick="readLog()">Log Oku</button>
+    <button class="btn-sky" onclick="actionPost('/api/backup')">Yedekle</button>
+    <button class="btn-amber" onclick="actionPost('/api/restore')">Geri Yükle</button>
+
+    <pre id="output">{ "durum": "Hazır" }</pre>
+  </div>
+
+  <script>
+    const fileInput = document.getElementById("fileInput");
+    const dropzone = document.getElementById("dropzone");
+    const selectedFile = document.getElementById("selectedFile");
+    const output = document.getElementById("output");
+
+    fileInput.addEventListener("change", () => {
+      selectedFile.textContent = fileInput.files[0] ? `Seçildi: ${fileInput.files[0].name}` : "Henüz dosya seçilmedi (.py)";
+    });
+
+    ["dragenter", "dragover"].forEach(ev => {
+      dropzone.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.add("dragover"); });
+    });
+    ["dragleave", "drop"].forEach(ev => {
+      dropzone.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.remove("dragover"); });
+    });
+    dropzone.addEventListener("drop", e => {
+      if (e.dataTransfer.files.length) {
+        fileInput.files = e.dataTransfer.files;
+        selectedFile.textContent = `Seçildi: ${fileInput.files[0].name}`;
+      }
+    });
+
+    function getPass() {
+      const el = document.getElementById("panelPassword");
+      return el ? el.value : "";
+    }
+
+    function getBotName() {
+      return document.getElementById("botName").value.trim();
+    }
+
+    function show(obj) {
+      output.textContent = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2);
+    }
+
+    async function uploadBot() {
+      const botName = getBotName();
+      const file = fileInput.files[0];
+      if (!botName) return show({ error: "Önce Bot Adı girin." });
+      if (!file) return show({ error: "Önce bir .py dosyası seçin." });
+
+      const fd = new FormData();
+      fd.append("bot_name", botName);
+      fd.append("file", file);
+      if (getPass()) fd.append("password", getPass());
+
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      show(await res.json());
+    }
+
+    async function actionPost(url) {
+      const botName = getBotName();
+      if (!botName) return show({ error: "Önce Bot Adı girin." });
+
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Panel-Password": getPass() },
+        body: JSON.stringify({ bot_name: botName, password: getPass() })
+      });
+      show(await res.json());
+    }
+
+    async function readLog() {
+      const botName = getBotName();
+      if (!botName) return show({ error: "Önce Bot Adı girin." });
+
+      const res = await fetch(`/api/log?bot_name=${encodeURIComponent(botName)}`, {
+        headers: { "X-Panel-Password": getPass() }
+      });
+      const data = await res.json();
+      if (data.ok) {
+        show(data.log || "(Log boş)");
+      } else {
+        show(data);
+      }
+    }
+  </script>
+</body>
+</html>
